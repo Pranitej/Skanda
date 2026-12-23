@@ -36,10 +36,19 @@ router.get("/", async (req, res) => {
         }
       : {};
 
-    const invoices = await Invoice.find(query)
-      .sort({ [sortBy]: order === "asc" ? 1 : -1 })
-      .skip((page - 1) * limit)
-      .limit(Number(limit));
+    // limit=0 returns every matching invoice (no pagination)
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = parseInt(limit, 10);
+    const limitNum =
+      Number.isNaN(parsedLimit) || parsedLimit < 0 ? 50 : parsedLimit;
+
+    let cursor = Invoice.find(query).sort({
+      [sortBy]: order === "asc" ? 1 : -1,
+    });
+    if (limitNum > 0) {
+      cursor = cursor.skip((pageNum - 1) * limitNum).limit(limitNum);
+    }
+    const invoices = await cursor;
 
     const total = await Invoice.countDocuments(query);
 

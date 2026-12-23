@@ -14,6 +14,8 @@ import {
 import {
   Search,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit,
   Trash,
@@ -52,6 +54,24 @@ function buildSearchIndex(inv) {
   );
 }
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+
+// Page numbers to show, with "…" gaps: [1, "…", 4, 5, 6, "…", 12]
+function getPageNumbers(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+
+  const pages = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  if (start > 2) pages.push("…");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push("…");
+  pages.push(total);
+
+  return pages;
+}
+
 // -------------------------
 // Component
 // -------------------------
@@ -66,6 +86,8 @@ export default function History() {
   const [activeInvoice, setActiveInvoice] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const navigate = useNavigate();
 
@@ -75,7 +97,8 @@ export default function History() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.get("/invoices");
+        // limit: 0 → fetch all invoices; search/filter/sort run client-side
+        const res = await api.get("/invoices", { params: { limit: 0 } });
         setInvoices(Array.isArray(res.data) ? res.data : res.data?.data || []);
       } catch (error) {
         console.error("Failed to fetch invoices:", error);
@@ -148,6 +171,20 @@ export default function History() {
         return 0;
     }
   });
+
+  // -------------------------
+  // Pagination
+  // -------------------------
+  const totalPages = Math.max(1, Math.ceil(sortedInvoices.length / pageSize));
+  // Clamp so deleting the last item on the last page doesn't leave an empty page
+  const page = Math.min(currentPage, totalPages);
+  const pageStart = (page - 1) * pageSize;
+  const pageInvoices = sortedInvoices.slice(pageStart, pageStart + pageSize);
+
+  const goToPage = (p) => {
+    setCurrentPage(Math.min(Math.max(1, p), totalPages));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // -------------------------
   // Actions
@@ -264,7 +301,10 @@ export default function History() {
                 className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent"
                 placeholder="Search invoices..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCurrentPage(1);
+                }}
               />
             </div>
 
@@ -273,7 +313,10 @@ export default function History() {
               <select
                 className="w-full pl-3 pr-8 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent appearance-none cursor-pointer"
                 value={selectedFilter}
-                onChange={(e) => setSelectedFilter(e.target.value)}
+                onChange={(e) => {
+                  setSelectedFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
               >
                 <option value="all">All Invoices</option>
                 <option value="recent">Last 30 days</option>
@@ -293,7 +336,10 @@ export default function History() {
               <select
                 className="w-full pl-3 pr-8 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent appearance-none cursor-pointer"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                onChange={(e) => {
+                  setSortBy(e.target.value);
+                  setCurrentPage(1);
+                }}
               >
                 <option value="new-old">Newest first</option>
                 <option value="old-new">Oldest first</option>
@@ -311,11 +357,21 @@ export default function History() {
             {/* Results Count */}
             <div className="flex items-center justify-center sm:justify-end">
               <div className="text-sm text-gray-600 dark:text-gray-400">
-                Showing{" "}
-                <span className="font-semibold text-gray-900 dark:text-white">
-                  {sortedInvoices.length}
-                </span>{" "}
-                results
+                {sortedInvoices.length === 0 ? (
+                  "No results"
+                ) : (
+                  <>
+                    Showing{" "}
+                    <span className="font-semibold text-gray-900 dark:text-white">
+                      {pageStart + 1}–{pageStart + pageInvoices.length}
+                    </span>{" "}
+                    of{" "}
+                    <span className="font-semibold text-gray-900 dark:text-white">
+                      {sortedInvoices.length}
+                    </span>{" "}
+                    results
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -353,7 +409,7 @@ export default function History() {
         </div>
       ) : (
         <div className="space-y-3">
-          {sortedInvoices.map((invoice) => (
+          {pageInvoices.map((invoice) => (
             <div
               key={invoice._id}
               className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-500 transition-colors"
@@ -574,6 +630,79 @@ export default function History() {
               </div>
             </div>
           ))}
+
+          {/* Pagination */}
+          <nav
+            aria-label="Invoice pages"
+            className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2"
+          >
+            <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+              <label htmlFor="page-size">Per page</label>
+              <select
+                id="page-size"
+                className="pl-2 pr-6 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => goToPage(page - 1)}
+                  disabled={page === 1}
+                  aria-label="Previous page"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft size={16} />
+                  <span className="hidden sm:inline">Prev</span>
+                </button>
+
+                {getPageNumbers(page, totalPages).map((p, i) =>
+                  p === "…" ? (
+                    <span
+                      key={`gap-${i}`}
+                      className="px-2 text-sm text-gray-400 select-none"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={p}
+                      onClick={() => goToPage(p)}
+                      aria-current={p === page ? "page" : undefined}
+                      className={`min-w-[36px] px-2.5 py-1.5 text-sm rounded border transition-colors ${
+                        p === page
+                          ? "bg-blue-600 border-blue-600 text-white font-medium"
+                          : "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ),
+                )}
+
+                <button
+                  onClick={() => goToPage(page + 1)}
+                  disabled={page === totalPages}
+                  aria-label="Next page"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </nav>
         </div>
       )}
 

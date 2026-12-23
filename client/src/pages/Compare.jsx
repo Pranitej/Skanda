@@ -33,7 +33,7 @@ export default function ComparePage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await API.get("/invoices");
+      const res = await API.get("/invoices", { params: { limit: 0 } });
       const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
       setInvoices(data);
     } catch (error) {
